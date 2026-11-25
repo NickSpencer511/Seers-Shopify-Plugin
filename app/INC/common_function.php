@@ -542,6 +542,7 @@ class common_function {
 
         curl_setopt_array($curl, array(
             //CURLOPT_URL => "https://seersco.com/api/get-key-for-shopify",
+            CURLOPT_HTTPHEADER => ['X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret')],
             CURLOPT_URL => $this->apibaseurl . "get-key-for-shopify",
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_ENCODING => "",
@@ -1467,9 +1468,10 @@ private function cleanup_script_tags($shop, $token, $fresh_cf = null) {
             'platform' => 'shopify',
             'pluginname' => $shopdetail['name']
         );
+        // curl needs "Name: value" strings (the old associative array sent malformed headers)
         $request_headers = array(
-            'Content-Type' => 'application/json',
-            'Referer' => $shopdetail['shop'],
+            'Content-Type: application/json',
+            'Referer: ' . $shopdetail['shop'],
         );
         //$url = "https://seersco.backend/api/plugin-domain";
         $url = $this->apibaseurl . "plugin-domain";
@@ -1487,7 +1489,7 @@ private function cleanup_script_tags($shop, $token, $fresh_cf = null) {
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => false,
             CURLOPT_CUSTOMREQUEST => "POST",
-            CURLOPT_HTTPHEADER => $request_headers,
+            CURLOPT_HTTPHEADER => array_merge($request_headers, ['X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret')]),
             CURLOPT_POSTFIELDS => $postData
         ));
 

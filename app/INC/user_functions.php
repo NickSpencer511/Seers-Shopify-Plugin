@@ -191,6 +191,7 @@ class User_functions extends common_function {
 
             curl_setopt_array($curl, array(
                 //CURLOPT_URL => "https://seersco.com/api/banner-settings",
+            CURLOPT_HTTPHEADER => ['X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret')],
                 CURLOPT_URL => $this->apibaseurl . "banner-settings",
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_ENCODING => "",
@@ -316,6 +317,7 @@ class User_functions extends common_function {
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => false,
             CURLOPT_HTTPHEADER => array(
+                'X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret'),
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Referer: ' . $referer_url
@@ -384,6 +386,7 @@ class User_functions extends common_function {
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => false,
             CURLOPT_HTTPHEADER => array(
+                'X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret'),
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Referer: ' . $referer_url

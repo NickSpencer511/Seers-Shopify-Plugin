@@ -204,6 +204,8 @@ return [
     'shopify_webhook_hmac_enforce' => env('SHOPIFY_WEBHOOK_HMAC_ENFORCE', true),
     'seers_api_base_url' => env('SEERS_API_BASE_URL', 'https://cmp.seersco.com/api/v2/'),
     'seers_api_secret'   => env('SEERS_API_SECRET', ''),
+    // Server-to-server secret for the Seers CMP backend (must equal INTERNAL_API_SECRET in cmp-vapor).
+    'seers_internal_api_secret' => env('SEERS_INTERNAL_API_SECRET', ''),
     'seers_cmp_dashboard_url' => env('SEERS_CMP_DASHBOARD_URL', 'https://app.seersco.com'),
     'cmp_vapor_api_url' => env('CMP_VAPOR_API_URL', 'http://cmp.seersco.com/api/v2/'),
     'site_path' => env('SITE_PATH'),

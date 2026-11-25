@@ -370,6 +370,7 @@ class WebhooksController extends Controller
         $curl = curl_init();
         curl_setopt_array($curl, [
             CURLOPT_URL            => config('app.seers_api_base_url') . "banner-settings",
+            CURLOPT_HTTPHEADER => ['X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret')],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_ENCODING       => "",
             CURLOPT_MAXREDIRS      => 10,
