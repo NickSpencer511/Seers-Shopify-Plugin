@@ -379,6 +379,64 @@ class common_function {
     }
 
     /**
+     * Security (4-Dec-2026): verify the session token Shopify's App Bridge gives the embedded app page
+     * (a JWT signed with our app secret) and return the shop it was issued for, or null.
+     * Checks: HS256 signature with SHOPIFY_SECRET, aud = our API key, not expired / not yet valid
+     * (5 seconds leeway), and dest is a real *.myshopify.com shop.
+     */
+    public function verify_session_token($jwt) {
+        if (!is_string($jwt) || substr_count($jwt, '.') !== 2) {
+            return null;
+        }
+        list($h64, $p64, $s64) = explode('.', $jwt);
+        $decode = function ($part) {
+            $part = strtr($part, '-_', '+/');
+            return base64_decode($part . str_repeat('=', (4 - strlen($part) % 4) % 4), true);
+        };
+
+        $header = json_decode((string) $decode($h64), true);
+        $payload = json_decode((string) $decode($p64), true);
+        $signature = $decode($s64);
+        $secret = (string) config('app.shopify_secret');
+        if (!is_array($header) || !is_array($payload) || $signature === false || $secret === ''
+            || ($header['alg'] ?? '') !== 'HS256') {
+            return null;
+        }
+        if (!hash_equals(hash_hmac('sha256', $h64 . '.' . $p64, $secret, true), $signature)) {
+            return null;
+        }
+
+        $now = time();
+        $leeway = 5;
+        if (!isset($payload['exp']) || $now > (int) $payload['exp'] + $leeway) {
+            return null;
+        }
+        if (isset($payload['nbf']) && $now + $leeway < (int) $payload['nbf']) {
+            return null;
+        }
+        $aud = $payload['aud'] ?? '';
+        $apiKey = (string) config('app.shopify_apikey');
+        if ($apiKey === '' || !(is_array($aud) ? in_array($apiKey, $aud, true) : hash_equals($apiKey, (string) $aud))) {
+            return null;
+        }
+
+        $shop = strtolower((string) parse_url((string) ($payload['dest'] ?? ''), PHP_URL_HOST));
+        return $this->is_valid_shop_domain($shop) ? $shop : null;
+    }
+
+    /**
+     * Header lines for calls to the Seers CMP: Seers' internal secret plus the shop this call is for.
+     * CMP only lets the secret act on the Seers account linked to that shop (4-Dec-2026).
+     */
+    public static function seers_cmp_headers($shop) {
+        $headers = ['X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret')];
+        if (is_string($shop) && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9\-]*\.myshopify\.com$/D', $shop) === 1) {
+            $headers[] = 'X-Seers-Shopify-Shop: ' . strtolower($shop);
+        }
+        return $headers;
+    }
+
+    /**
      * Verify the hmac Shopify adds to OAuth / app launch URLs.
      * Takes the raw query string so no middleware (trim, empty->null) changes the signed values.
      */
@@ -529,7 +587,7 @@ class common_function {
         return (json_last_error() === JSON_ERROR_NONE);
     }
 
-    public function get_data_key($domain, $email) {
+    public function get_data_key($domain, $email, $shop = null) {
         $data = array(
             'domain' => $domain,
             'email' => $email,
@@ -537,12 +595,16 @@ class common_function {
             'secret' => $this->apisecrekkey,
             'platform' => 'shopify',
         );
+        // The shop this call is for (4-Dec-2026): CMP acts only on the Seers account linked to it.
+        if ($shop === null && is_array($this->current_store_obj) && !empty($this->current_store_obj['shop'])) {
+            $shop = $this->current_store_obj['shop'];
+        }
 
         $curl = curl_init();
 
         curl_setopt_array($curl, array(
             //CURLOPT_URL => "https://seersco.com/api/get-key-for-shopify",
-            CURLOPT_HTTPHEADER => ['X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret')],
+            CURLOPT_HTTPHEADER => self::seers_cmp_headers($shop),
             CURLOPT_URL => $this->apibaseurl . "get-key-for-shopify",
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_ENCODING => "",
@@ -550,9 +612,9 @@ class common_function {
             // CURLOPT_TIMEOUT => 0,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 8,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => false,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => "POST",
             CURLOPT_POSTFIELDS => $data
@@ -591,8 +653,8 @@ class common_function {
     //         CURLOPT_MAXREDIRS => 10,
     //         CURLOPT_TIMEOUT => 0,
     //         CURLOPT_FOLLOWLOCATION => true,
-    //         CURLOPT_SSL_VERIFYPEER => false,
-    //         CURLOPT_SSL_VERIFYHOST => false,
+    //         CURLOPT_SSL_VERIFYPEER => true,
+    //         CURLOPT_SSL_VERIFYHOST => 2,
     //         CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
     //         CURLOPT_CUSTOMREQUEST => "POST",
     //         CURLOPT_POSTFIELDS => $data
@@ -721,8 +783,8 @@ class common_function {
 
     public function activate_app_embed($shop, $token, $domain, $email) {
 
-        // Step 1 - Get keys from Seers API
-        $response = $this->get_data_key($domain, $email);
+        // Step 1 - Get keys from Seers API (for this shop: CMP links a new account to it, 4-Dec-2026)
+        $response = $this->get_data_key($domain, $email, $shop);
 
         $datakey       = $response['key'] ?? '';
         $domain_id     = $response['domain_id'] ?? '';
@@ -745,7 +807,7 @@ class common_function {
             'domain_id'    => $domain_id,
             'user_id'      => $user_id,
             'cb_js_url'    => $cb_js_url,
-            'access_token' => $access_token,
+            'access_token' => '', // never store the Seers login token here (it was never read back; 4-Dec-2026)
         ];
         $this->update(config('app.table_user_stores'), $fields, ['shop' => $shop]);
         $this->update_shop_metafields($shop, $token, $datakey, $domain_id, $user_id, $cb_js_url);
@@ -938,8 +1000,8 @@ class common_function {
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CUSTOMREQUEST  => 'PUT',
         CURLOPT_POSTFIELDS     => $put_payload,
-        CURLOPT_SSL_VERIFYPEER => false,
-        CURLOPT_SSL_VERIFYHOST => false,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
         CURLOPT_HTTPHEADER     => [
             'X-Shopify-Access-Token: ' . $token,
             'Content-Type: application/json',
@@ -999,7 +1061,7 @@ public function update_theme_app_extension_graphql($shop, $token, $new_data_key,
         CURLOPT_POSTFIELDS     => json_encode([
             'query' => '{ themes(first: 5, roles: [MAIN]) { nodes { id name role } } }'
         ]),
-        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_HTTPHEADER     => [
             'X-Shopify-Access-Token: ' . $token,
             'Content-Type: application/json',
@@ -1043,7 +1105,7 @@ public function update_theme_app_extension_graphql($shop, $token, $new_data_key,
                 'query'     => $get_file_query,
                 'variables' => ['themeId' => $theme_gid],
             ]),
-            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_HTTPHEADER     => [
                 'X-Shopify-Access-Token: ' . $token,
                 'Content-Type: application/json',
@@ -1137,7 +1199,7 @@ public function update_theme_app_extension_graphql($shop, $token, $new_data_key,
                 ],
             ],
         ]),
-        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_HTTPHEADER     => [
             'X-Shopify-Access-Token: ' . $token,
             'Content-Type: application/json',
@@ -1182,7 +1244,7 @@ public function update_shop_metafields($shop, $token, $data_key, $domain_id, $us
         CURLOPT_POSTFIELDS     => json_encode([
             'query' => '{ shop { id } }'
         ]),
-        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_HTTPHEADER     => [
             'X-Shopify-Access-Token: ' . $token,
             'Content-Type: application/json',
@@ -1258,7 +1320,7 @@ public function update_shop_metafields($shop, $token, $data_key, $domain_id, $us
                 ],
             ],
         ]),
-        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_HTTPHEADER     => [
             'X-Shopify-Access-Token: ' . $token,
             'Content-Type: application/json',
@@ -1485,11 +1547,11 @@ private function cleanup_script_tags($shop, $token, $fresh_cf = null) {
             // CURLOPT_TIMEOUT => 0,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 8,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => false,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_CUSTOMREQUEST => "POST",
-            CURLOPT_HTTPHEADER => array_merge($request_headers, ['X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret')]),
+            CURLOPT_HTTPHEADER => array_merge($request_headers, self::seers_cmp_headers($shopdetail['shop'] ?? null)),
             CURLOPT_POSTFIELDS => $postData
         ));
 

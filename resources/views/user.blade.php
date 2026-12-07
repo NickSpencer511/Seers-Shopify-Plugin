@@ -11,6 +11,11 @@
     <link rel="stylesheet" media="screen" href="{{ secure_asset('css/polaris.css') }}" />
     <link rel="stylesheet" media="screen" href="{{ secure_asset('css/custom.css') }}" />
 
+    <!-- Security (4-Dec-2026): Shopify App Bridge, current version from Shopify's own CDN. It must load first and
+         gives the page a Shopify-signed session token, which the server checks on every ajax_actions call. -->
+    <meta name="shopify-api-key" content="{{ $SHOPIFY_API_KEY }}" />
+    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+
     <!-- Js -->
     <script type="text/javascript">
         var shop = '<?php echo $shopvar; ?>';
@@ -18,64 +23,40 @@
         var mode = '<?php echo $MODE; ?>';
     </script>
     <script type="text/javascript" src="{{ secure_asset('js/jquery-2.1.1.min.js') }}"></script>
-
-    <?php if ($MODE == 'live') { ?>
-    <?php if (!empty($current_user['host'])) { ?>
-    <script>
-        // Dynamically load App Bridge and initialize AFTER it's fully loaded
-        (function() {
-            var hostval = "<?php echo $current_user['host']; ?>";
-            if (!hostval) return;
-
-            var script = document.createElement('script');
-            script.src = 'https://unpkg.com/@shopify/app-bridge@3';
-            script.onload = function() {
-                var AppBridge = window['app-bridge'];
-                if (!AppBridge) {
-                    console.error('App Bridge failed to load');
-                    return;
+    <script type="text/javascript">
+        // Security (4-Dec-2026): every call to ajax_actions carries Shopify's session token (Authorization: Bearer).
+        // All existing $.ajax calls keep working unchanged; their success / error / complete callbacks still run.
+        (function ($) {
+            var plainAjax = $.ajax;
+            $.ajax = function (url, options) {
+                var opts = (typeof url === 'object') ? url : $.extend({}, options, { url: url });
+                if (!opts || opts.url !== siteapiactionurl) {
+                    return plainAjax.apply(this, arguments);
                 }
-
-                var createApp = AppBridge.createApp;
-                var actions = AppBridge.actions;
-                var Loading = actions.Loading;
-                var Button = actions.Button;
-                var TitleBar = actions.TitleBar;
-
-                var app = createApp({
-                    apiKey: '<?php echo $SHOPIFY_API_KEY; ?>',
-                    host: hostval,
-                    forceRedirect: true,
+                var done = $.Deferred();
+                var tokenPromise = (window.shopify && typeof window.shopify.idToken === 'function')
+                    ? window.shopify.idToken()
+                    : Promise.reject(new Error('Open the app from your Shopify admin.'));
+                tokenPromise.then(function (sessionToken) {
+                    opts.headers = $.extend({}, opts.headers, { Authorization: 'Bearer ' + sessionToken });
+                    plainAjax(opts).then(done.resolve, done.reject);
+                }, function (err) {
+                    var xhr = { status: 401, responseText: '' };
+                    if (typeof opts.error === 'function') { opts.error(xhr, 'error', err); }
+                    if (typeof opts.complete === 'function') { opts.complete(xhr, 'error'); }
+                    done.reject(xhr, 'error', err);
                 });
-
-                var loading = Loading.create(app);
-
-                var dashboardButton = Button.create(app, {
-                    label: 'Dashboard',
-                    href: 'index.php?shop=<?php echo $shopvar; ?>'
-                });
-
-                TitleBar.create(app, {
-                    buttons: {
-                        secondary: dashboardButton,
-                    },
-                });
-
-                loading.dispatch(Loading.Action.STOP);
+                return done.promise();
             };
-
-            script.onerror = function() {
-                console.error('Failed to load App Bridge script');
-            };
-
-            document.head.appendChild(script);
-        })();
+        })(jQuery);
     </script>
-    <?php } ?>
-    <?php } ?>
 
     <script type="text/javascript" src="{{ secure_asset('js/custom.js') }}"></script>
 </head>
+<!-- Shopify admin title bar (App Bridge) -->
+<ui-title-bar title="{{ $sitename }}">
+    <button onclick="window.location.href='index.php?shop={{ $shopvar }}'">Dashboard</button>
+</ui-title-bar>
 @include('components.header')
 
 <body class="antialiased">
@@ -219,6 +200,15 @@
             <!-- Message -->
             <p id="modalMessage" style="margin:0 0 20px; font-size:14px; color:#637381;"></p>
 
+            <!-- Security (4-Dec-2026): linking an existing Seers account needs that account's Seers password -->
+            <div id="modalPasswordBox" style="display:none; text-align:left; margin:0 0 16px;">
+                <label for="seersPassword" style="font-size:13px; font-weight:600;">Seers account password</label>
+                <input class="input-text" type="password" id="seersPassword" autocomplete="current-password"
+                    style="width:100%; margin-top:6px;">
+                <a href="https://seersco.com/password/reset" target="_blank" rel="noopener"
+                    style="font-size:12px;">Forgot password?</a>
+            </div>
+
             <!-- Update Data Button (only shown on success) -->
             <button id="modalUpdateBtn"
                 style="
@@ -291,12 +281,15 @@
             $('#modalTitle').text(title);
             $('#modalMessage').html(message);
 
-            // Show update button only on success
+            // Show update button (and the Seers password field) only on success
             if (type === 'success') {
                 $('#modalUpdateBtn').show();
+                $('#modalPasswordBox').show();
+                $('#seersPassword').val('');
                 $('#modalTitle').css('color', '#6CC04A');
             } else {
                 $('#modalUpdateBtn').hide();
+                $('#modalPasswordBox').hide();
                 $('#modalTitle').css('color', '#de3618');
             }
 
@@ -371,12 +364,13 @@
                         $('#user_doamin').val(response.domain_name);
                         $('#user_email').val(response.user_email);
 
+                        var esc = function (v) { return $('<div>').text(v == null ? '' : String(v)).html(); };
                         showKeyModal('success', '', 'Key Verified',
-                            'Domain: <strong>' + response.domain_name +
+                            'Domain: <strong>' + esc(response.domain_name) +
                             '</strong><br>' +
-                            'Email: <strong>' + response.user_email +
+                            'Email: <strong>' + esc(response.user_email) +
                             '</strong><br><br>' +
-                            'Click "Update Data" to save changes.');
+                            'Enter the Seers password of this account, then click "Update Data".');
 
                     } else {
                         // Reset fields back to original on failure
@@ -401,6 +395,10 @@
         });
         // Handle Update Data from modal
         $('#modalUpdateBtn').on('click', function() {
+            if (!$('#seersPassword').val()) {
+                $('#seersPassword').focus();
+                return;
+            }
             $('#keyLookupModal').hide();
             $('#updateStoreDataBtn').trigger('click');
         });
@@ -431,6 +429,7 @@
                     new_domain: new_domain,
                     new_data_key: new_data_key,
                     new_email: new_email,
+                    seers_password: $('#seersPassword').val(),
                 },
                 success: function(response) {
                     if (response.status === 'success') {
@@ -451,7 +450,11 @@
                     } else {
                         flashNotice(response.message || 'Update failed. Please try again.',
                             'error');
+                        if (response.error === 'password_reset_required') {
+                            window.open('https://seersco.com/password/reset', '_blank', 'noopener');
+                        }
                     }
+                    $('#seersPassword').val('');
                 },
                 error: function(xhr, status, error) {
                     if (status === 'timeout') {
@@ -468,6 +471,88 @@
                     console.error('AJAX Error:', status, error, xhr.responseText);
                 },
                 complete: function() {
+                    loading_hide($btn);
+                }
+            });
+        });
+    });
+</script>
+
+<!-- Security (4-Dec-2026): after the security update each shop signs in once to its Seers account. -->
+<div id="seersSignInModal"
+    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%;
+    background:rgba(0,0,0,0.5); z-index:10000; align-items:center; justify-content:center;">
+    <div style="background:#fff; border-radius:12px; padding:30px; max-width:420px; width:90%;
+        box-shadow:0 4px 20px rgba(0,0,0,0.15); text-align:left;">
+        <h3 style="margin:0 0 8px; font-size:18px; font-weight:700;">Sign in to your Seers account</h3>
+        <p style="margin:0 0 16px; font-size:14px; color:#637381;">
+            We've updated the app's security. Please sign in once to keep managing your cookie banner.
+            Your banner keeps showing on your store.
+        </p>
+        <label style="font-size:13px; font-weight:600;">Email</label>
+        <input class="input-text" type="email" id="seersSignInEmail" readonly
+            style="width:100%; margin:6px 0 12px; background:#f4f6f8; color:#637381;">
+        <label for="seersSignInPassword" style="font-size:13px; font-weight:600;">Seers password</label>
+        <input class="input-text" type="password" id="seersSignInPassword" autocomplete="current-password"
+            style="width:100%; margin-top:6px;">
+        <p id="seersSignInError" style="display:none; color:#de3618; font-size:13px; margin:8px 0 0;"></p>
+        <p style="font-size:12px; margin:8px 0 16px;">
+            Forgot your password, or never set one?
+            <a href="https://seersco.com/password/reset" target="_blank" rel="noopener">Reset it here</a>,
+            then come back and sign in.
+        </p>
+        <button id="seersSignInBtn" class="customizeSeersBtn" style="width:100%; margin:0;">
+            <span>Sign in</span>
+        </button>
+    </div>
+</div>
+<script>
+    $(function () {
+        function showSeersSignIn(email) {
+            $('#seersSignInEmail').val(email || $('#user_email').val() || '');
+            $('#seersSignInPassword').val('');
+            $('#seersSignInError').hide();
+            $('#seersSignInModal').css('display', 'flex');
+        }
+
+        // Any app action answered "signin_required" (this shop is not linked to its Seers account yet): ask once.
+        $(document).ajaxSuccess(function (event, xhr, settings, data) {
+            if (settings && settings.url === siteapiactionurl && data && data.status === 'signin_required') {
+                showSeersSignIn(data.email);
+            }
+        });
+
+        $('#seersSignInBtn').on('click', function () {
+            var password = $('#seersSignInPassword').val();
+            if (!password) {
+                $('#seersSignInPassword').focus();
+                return;
+            }
+            var $btn = $(this);
+            loading_show($btn, 'Signing in...');
+            $.ajax({
+                url: siteapiactionurl,
+                type: 'POST',
+                dataType: 'json',
+                data: { method_name: 'sign_in_seers', shop: shop, seers_password: password },
+                success: function (response) {
+                    if (response.status === 'success') {
+                        $('#seersSignInModal').hide();
+                        flashNotice(response.message || 'Signed in.');
+                        setTimeout(function () { window.location.reload(); }, 1000);
+                        return;
+                    }
+                    var msg = $('<div>').text(response.message || 'Email or password is incorrect.').html();
+                    if (response.error === 'password_reset_required') {
+                        msg += ' <a href="https://seersco.com/password/reset" target="_blank" rel="noopener">Reset your password</a>';
+                    }
+                    $('#seersSignInError').html(msg).show();
+                },
+                error: function () {
+                    $('#seersSignInError').text('Something went wrong. Please try again.').show();
+                },
+                complete: function () {
+                    $('#seersSignInPassword').val('');
                     loading_hide($btn);
                 }
             });

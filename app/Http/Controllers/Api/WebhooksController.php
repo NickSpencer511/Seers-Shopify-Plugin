@@ -29,6 +29,7 @@ class WebhooksController extends Controller
         'get_user_data',
         'lookup_domain_by_key',
         'remove_code',
+        'sign_in_seers',
         'update_store_data',
         'update_user_data',
     ];
@@ -263,6 +264,26 @@ class WebhooksController extends Controller
     {
         $is_bad_shop = 0;
 
+        // Security (4-Dec-2026): only the merchant of the shop, inside the Shopify admin, may call this. The page
+        // sends Shopify's session token (App Bridge); the shop comes from that signed token, never from the form.
+        $verified_shop = (new common_function())->verify_session_token((string) $request->bearerToken());
+        if ($verified_shop === null) {
+            Log::warning('ajax_actions - missing or invalid Shopify session token', [
+                'shop'   => substr((string) ($_POST['shop'] ?? ''), 0, 255),
+                'method' => substr((string) ($_POST['method_name'] ?? ''), 0, 100),
+                'ip'     => $request->ip(),
+            ]);
+            return response()->json(['result' => 'fail', 'msg' => 'Please open the app from your Shopify admin.', 'code' => '401'], 401);
+        }
+        if (!empty($_POST['shop']) && strcasecmp((string) $_POST['shop'], $verified_shop) !== 0) {
+            Log::warning('ajax_actions - shop does not match the session token', [
+                'shop' => substr((string) $_POST['shop'], 0, 255), 'token_shop' => $verified_shop, 'ip' => $request->ip(),
+            ]);
+            return response()->json(['result' => 'fail', 'msg' => 'Opps! Bad request call!', 'code' => '403'], 403);
+        }
+        $_POST['shop'] = $verified_shop;
+        $_REQUEST['shop'] = $verified_shop;
+
         if (isset($_POST['shop']) && $_POST['shop'] != '') {
             $uf_obj = new User_functions($_POST['shop']);
             $current_user = $uf_obj->get_store_detail_obj();
@@ -370,13 +391,13 @@ class WebhooksController extends Controller
         $curl = curl_init();
         curl_setopt_array($curl, [
             CURLOPT_URL            => config('app.seers_api_base_url') . "banner-settings",
-            CURLOPT_HTTPHEADER => ['X-Seers-Internal-Secret: ' . config('app.seers_internal_api_secret')],
+            CURLOPT_HTTPHEADER     => common_function::seers_cmp_headers($shopdom),
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_ENCODING       => "",
             CURLOPT_MAXREDIRS      => 10,
             CURLOPT_TIMEOUT        => 30,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST  => "POST",
             CURLOPT_POSTFIELDS     => $data
