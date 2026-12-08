@@ -39,6 +39,16 @@
                     : Promise.reject(new Error('Open the app from your Shopify admin.'));
                 tokenPromise.then(function (sessionToken) {
                     opts.headers = $.extend({}, opts.headers, { Authorization: 'Bearer ' + sessionToken });
+                    // Also in the form data: some hosting drops the Authorization header (8-Dec-2026).
+                    if (typeof FormData !== 'undefined' && opts.data instanceof FormData) {
+                        opts.data.append('id_token', sessionToken);
+                    } else if (opts.data && typeof opts.data === 'object') {
+                        opts.data = $.extend({}, opts.data, { id_token: sessionToken });
+                    } else if (typeof opts.data === 'string') {
+                        opts.data += (opts.data ? '&' : '') + 'id_token=' + encodeURIComponent(sessionToken);
+                    } else {
+                        opts.data = { id_token: sessionToken };
+                    }
                     plainAjax(opts).then(done.resolve, done.reject);
                 }, function (err) {
                     var xhr = { status: 401, responseText: '' };

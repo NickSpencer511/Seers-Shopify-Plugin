@@ -266,9 +266,19 @@ class WebhooksController extends Controller
 
         // Security (4-Dec-2026): only the merchant of the shop, inside the Shopify admin, may call this. The page
         // sends Shopify's session token (App Bridge); the shop comes from that signed token, never from the form.
-        $verified_shop = (new common_function())->verify_session_token((string) $request->bearerToken());
+        // The page sends the token as "Authorization: Bearer" and also as the form field "id_token", because some
+        // hosting setups drop the Authorization header before PHP sees it (8-Dec-2026).
+        $session_token = (string) $request->bearerToken();
+        if ($session_token === '' && isset($_POST['id_token']) && is_string($_POST['id_token'])) {
+            $session_token = $_POST['id_token'];
+        }
+        $token_checker = new common_function();
+        $verified_shop = $token_checker->verify_session_token($session_token);
+        unset($_POST['id_token'], $_REQUEST['id_token']);
         if ($verified_shop === null) {
             Log::warning('ajax_actions - missing or invalid Shopify session token', [
+                'reason' => $token_checker->session_token_error,
+                'header' => $request->bearerToken() ? 'yes' : 'no',
                 'shop'   => substr((string) ($_POST['shop'] ?? ''), 0, 255),
                 'method' => substr((string) ($_POST['method_name'] ?? ''), 0, 100),
                 'ip'     => $request->ip(),

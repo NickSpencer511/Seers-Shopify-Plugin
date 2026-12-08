@@ -382,10 +382,19 @@ class common_function {
      * Security (4-Dec-2026): verify the session token Shopify's App Bridge gives the embedded app page
      * (a JWT signed with our app secret) and return the shop it was issued for, or null.
      * Checks: HS256 signature with SHOPIFY_SECRET, aud = our API key, not expired / not yet valid
-     * (5 seconds leeway), and dest is a real *.myshopify.com shop.
+     * (60 seconds leeway for server clock differences), and dest is a real *.myshopify.com shop.
+     * When it returns null, $this->session_token_error says why (for the log; never shown to the browser).
      */
+    public $session_token_error = '';
+
     public function verify_session_token($jwt) {
-        if (!is_string($jwt) || substr_count($jwt, '.') !== 2) {
+        $this->session_token_error = '';
+        if (!is_string($jwt) || $jwt === '') {
+            $this->session_token_error = 'no token received';
+            return null;
+        }
+        if (substr_count($jwt, '.') !== 2) {
+            $this->session_token_error = 'token is not a JWT';
             return null;
         }
         list($h64, $p64, $s64) = explode('.', $jwt);
@@ -400,28 +409,37 @@ class common_function {
         $secret = (string) config('app.shopify_secret');
         if (!is_array($header) || !is_array($payload) || $signature === false || $secret === ''
             || ($header['alg'] ?? '') !== 'HS256') {
+            $this->session_token_error = $secret === '' ? 'SHOPIFY_SECRET is empty' : 'token could not be read';
             return null;
         }
         if (!hash_equals(hash_hmac('sha256', $h64 . '.' . $p64, $secret, true), $signature)) {
+            $this->session_token_error = 'signature does not match SHOPIFY_SECRET';
             return null;
         }
 
         $now = time();
-        $leeway = 5;
+        $leeway = 60;
         if (!isset($payload['exp']) || $now > (int) $payload['exp'] + $leeway) {
+            $this->session_token_error = 'token expired (server time ' . $now . ', exp ' . (int) ($payload['exp'] ?? 0) . ')';
             return null;
         }
         if (isset($payload['nbf']) && $now + $leeway < (int) $payload['nbf']) {
+            $this->session_token_error = 'token not valid yet (server time ' . $now . ', nbf ' . (int) $payload['nbf'] . ')';
             return null;
         }
         $aud = $payload['aud'] ?? '';
         $apiKey = (string) config('app.shopify_apikey');
         if ($apiKey === '' || !(is_array($aud) ? in_array($apiKey, $aud, true) : hash_equals($apiKey, (string) $aud))) {
+            $this->session_token_error = $apiKey === '' ? 'SHOPIFY_API_KEY is empty' : 'aud does not match SHOPIFY_API_KEY';
             return null;
         }
 
         $shop = strtolower((string) parse_url((string) ($payload['dest'] ?? ''), PHP_URL_HOST));
-        return $this->is_valid_shop_domain($shop) ? $shop : null;
+        if (!$this->is_valid_shop_domain($shop)) {
+            $this->session_token_error = 'dest is not a myshopify.com shop';
+            return null;
+        }
+        return $shop;
     }
 
     /**
