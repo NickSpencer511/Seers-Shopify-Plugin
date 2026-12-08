@@ -500,27 +500,27 @@
 
 <!-- Security (4-Dec-2026): after the security update each shop signs in once to its Seers account. -->
 <style>
-    #seersSignInModal { display:none; position:fixed; inset:0; background:rgba(17,24,39,0.55); z-index:10000;
-        align-items:center; justify-content:center; font-family:inherit; }
-    #seersSignInModal .ssi-card { background:#fff; border-radius:14px; padding:32px 32px 28px; max-width:440px; width:92%;
-        box-shadow:0 20px 50px rgba(0,0,0,0.25); text-align:left; box-sizing:border-box; }
+    #seersSignInModal { display:none; position:fixed; inset:0; background:rgba(33,43,54,0.55); z-index:10000;
+        align-items:center; justify-content:center; font-family:Arial, sans-serif; }
+    #seersSignInModal .ssi-card { background:#fff; border-radius:8px; padding:28px 28px 24px; max-width:440px; width:92%;
+        box-shadow:0 8px 24px rgba(33,43,54,0.2); text-align:left; box-sizing:border-box; }
     #seersSignInModal .ssi-icon { width:44px; height:44px; border-radius:50%; background:#e8f0ff; color:#0061FE;
         display:flex; align-items:center; justify-content:center; font-size:22px; margin-bottom:14px; }
-    #seersSignInModal h3 { margin:0 0 8px; font-size:20px; font-weight:700; color:#111827; }
-    #seersSignInModal .ssi-intro { margin:0 0 22px; font-size:14px; line-height:1.5; color:#6b7280; }
-    #seersSignInModal label { display:block; font-size:13px; font-weight:600; color:#374151; margin:0 0 6px; }
-    #seersSignInModal input { display:block; width:100%; height:42px; box-sizing:border-box; padding:0 12px; margin:0 0 16px;
-        font-size:14px; color:#111827; border:1px solid #d1d5db; border-radius:8px; background:#fff; outline:none; }
+    #seersSignInModal h3 { margin:0 0 8px; font-size:18px; font-weight:700; color:#212b36; }
+    #seersSignInModal .ssi-intro { margin:0 0 22px; font-size:14px; line-height:1.5; color:#637381; }
+    #seersSignInModal label { display:block; font-size:13px; font-weight:600; color:#212b36; margin:0 0 6px; }
+    #seersSignInModal input { display:block; width:100%; height:38px; box-sizing:border-box; padding:0 10px; margin:0 0 16px;
+        font-size:14px; color:#212b36; border:1px solid #c4cdd5; border-radius:6px; background:#fff; outline:none; }
     #seersSignInModal input:focus { border-color:#0061FE; box-shadow:0 0 0 3px rgba(0,97,254,0.15); }
-    #seersSignInModal input[readonly] { background:#f3f4f6; color:#6b7280; cursor:not-allowed; }
-    #seersSignInModal .ssi-error { display:none; margin:-8px 0 12px; padding:8px 10px; font-size:13px; color:#b42318;
-        background:#fef3f2; border:1px solid #fecdca; border-radius:8px; }
-    #seersSignInModal .ssi-btn { display:block; width:100%; height:44px; margin:4px 0 0; border:none; border-radius:8px;
-        background:#0061FE; color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
+    #seersSignInModal input[readonly] { background:#f4f6f8; color:#637381; cursor:not-allowed; }
+    #seersSignInModal .ssi-error { display:none; margin:-8px 0 12px; padding:8px 10px; font-size:13px; color:#de3618;
+        background:#fbeae5; border:1px solid #f3b4a6; border-radius:4px; }
+    #seersSignInModal .ssi-btn { display:block; width:100%; height:40px; margin:4px 0 0; border:none; border-radius:4px;
+        background:#0061FE; color:#fff; font-size:14px; font-weight:700; cursor:pointer; }
     #seersSignInModal .ssi-btn:hover { background:#0052d6; }
     #seersSignInModal .ssi-btn:disabled { opacity:0.7; cursor:default; }
     #seersSignInModal .ssi-btn span { color:#fff; }
-    #seersSignInModal .ssi-help { margin:16px 0 0; font-size:13px; line-height:1.5; color:#6b7280; text-align:center; }
+    #seersSignInModal .ssi-help { margin:16px 0 0; font-size:13px; line-height:1.5; color:#637381; text-align:center; }
     #seersSignInModal .ssi-help a { color:#0061FE; font-weight:600; text-decoration:none; }
     #seersSignInModal .ssi-help a:hover { text-decoration:underline; }
 </style>
