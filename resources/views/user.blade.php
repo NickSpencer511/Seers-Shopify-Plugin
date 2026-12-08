@@ -225,7 +225,7 @@
                 <label for="seersPassword" style="font-size:13px; font-weight:600;">Seers account password</label>
                 <input class="input-text" type="password" id="seersPassword" autocomplete="current-password"
                     style="width:100%; margin-top:6px;">
-                <a href="https://seersco.com/password/reset" target="_blank" rel="noopener"
+                <a href="https://dashboard.seersco.com/password/reset" target="_blank" rel="noopener"
                     style="font-size:12px;">Forgot password?</a>
             </div>
 
@@ -471,7 +471,7 @@
                         flashNotice(response.message || 'Update failed. Please try again.',
                             'error');
                         if (response.error === 'password_reset_required') {
-                            window.open('https://seersco.com/password/reset', '_blank', 'noopener');
+                            window.open('https://dashboard.seersco.com/password/reset', '_blank', 'noopener');
                         }
                     }
                     $('#seersPassword').val('');
@@ -499,31 +499,51 @@
 </script>
 
 <!-- Security (4-Dec-2026): after the security update each shop signs in once to its Seers account. -->
-<div id="seersSignInModal"
-    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%;
-    background:rgba(0,0,0,0.5); z-index:10000; align-items:center; justify-content:center;">
-    <div style="background:#fff; border-radius:12px; padding:30px; max-width:420px; width:90%;
-        box-shadow:0 4px 20px rgba(0,0,0,0.15); text-align:left;">
-        <h3 style="margin:0 0 8px; font-size:18px; font-weight:700;">Sign in to your Seers account</h3>
-        <p style="margin:0 0 16px; font-size:14px; color:#637381;">
+<style>
+    #seersSignInModal { display:none; position:fixed; inset:0; background:rgba(17,24,39,0.55); z-index:10000;
+        align-items:center; justify-content:center; font-family:inherit; }
+    #seersSignInModal .ssi-card { background:#fff; border-radius:14px; padding:32px 32px 28px; max-width:440px; width:92%;
+        box-shadow:0 20px 50px rgba(0,0,0,0.25); text-align:left; box-sizing:border-box; }
+    #seersSignInModal .ssi-icon { width:44px; height:44px; border-radius:50%; background:#e8f0ff; color:#0061FE;
+        display:flex; align-items:center; justify-content:center; font-size:22px; margin-bottom:14px; }
+    #seersSignInModal h3 { margin:0 0 8px; font-size:20px; font-weight:700; color:#111827; }
+    #seersSignInModal .ssi-intro { margin:0 0 22px; font-size:14px; line-height:1.5; color:#6b7280; }
+    #seersSignInModal label { display:block; font-size:13px; font-weight:600; color:#374151; margin:0 0 6px; }
+    #seersSignInModal input { display:block; width:100%; height:42px; box-sizing:border-box; padding:0 12px; margin:0 0 16px;
+        font-size:14px; color:#111827; border:1px solid #d1d5db; border-radius:8px; background:#fff; outline:none; }
+    #seersSignInModal input:focus { border-color:#0061FE; box-shadow:0 0 0 3px rgba(0,97,254,0.15); }
+    #seersSignInModal input[readonly] { background:#f3f4f6; color:#6b7280; cursor:not-allowed; }
+    #seersSignInModal .ssi-error { display:none; margin:-8px 0 12px; padding:8px 10px; font-size:13px; color:#b42318;
+        background:#fef3f2; border:1px solid #fecdca; border-radius:8px; }
+    #seersSignInModal .ssi-btn { display:block; width:100%; height:44px; margin:4px 0 0; border:none; border-radius:8px;
+        background:#0061FE; color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
+    #seersSignInModal .ssi-btn:hover { background:#0052d6; }
+    #seersSignInModal .ssi-btn:disabled { opacity:0.7; cursor:default; }
+    #seersSignInModal .ssi-btn span { color:#fff; }
+    #seersSignInModal .ssi-help { margin:16px 0 0; font-size:13px; line-height:1.5; color:#6b7280; text-align:center; }
+    #seersSignInModal .ssi-help a { color:#0061FE; font-weight:600; text-decoration:none; }
+    #seersSignInModal .ssi-help a:hover { text-decoration:underline; }
+</style>
+<div id="seersSignInModal" role="dialog" aria-modal="true" aria-labelledby="seersSignInTitle">
+    <div class="ssi-card">
+        <div class="ssi-icon" aria-hidden="true">&#128274;</div>
+        <h3 id="seersSignInTitle">Sign in to your Seers account</h3>
+        <p class="ssi-intro">
             We've updated the app's security. Please sign in once to keep managing your cookie banner.
             Your banner keeps showing on your store.
         </p>
-        <label style="font-size:13px; font-weight:600;">Email</label>
-        <input class="input-text" type="email" id="seersSignInEmail" readonly
-            style="width:100%; margin:6px 0 12px; background:#f4f6f8; color:#637381;">
-        <label for="seersSignInPassword" style="font-size:13px; font-weight:600;">Seers password</label>
-        <input class="input-text" type="password" id="seersSignInPassword" autocomplete="current-password"
-            style="width:100%; margin-top:6px;">
-        <p id="seersSignInError" style="display:none; color:#de3618; font-size:13px; margin:8px 0 0;"></p>
-        <p style="font-size:12px; margin:8px 0 16px;">
-            Forgot your password, or never set one?
-            <a href="https://seersco.com/password/reset" target="_blank" rel="noopener">Reset it here</a>,
-            then come back and sign in.
-        </p>
-        <button id="seersSignInBtn" class="customizeSeersBtn" style="width:100%; margin:0;">
+        <label for="seersSignInEmail">Email</label>
+        <input type="email" id="seersSignInEmail" readonly>
+        <label for="seersSignInPassword">Seers password</label>
+        <input type="password" id="seersSignInPassword" autocomplete="current-password" placeholder="Enter your Seers password">
+        <p id="seersSignInError" class="ssi-error"></p>
+        <button id="seersSignInBtn" class="ssi-btn" type="button">
             <span>Sign in</span>
         </button>
+        <p class="ssi-help">
+            Forgot your password, or never set one?<br>
+            <a href="https://dashboard.seersco.com/password/reset" target="_blank" rel="noopener">Reset it here</a>, then come back and sign in.
+        </p>
     </div>
 </div>
 <script>
@@ -539,6 +559,13 @@
         $(document).ajaxSuccess(function (event, xhr, settings, data) {
             if (settings && settings.url === siteapiactionurl && data && data.status === 'signin_required') {
                 showSeersSignIn(data.email);
+            }
+        });
+
+        $('#seersSignInPassword').on('keydown', function (e) {
+            if (e.key === 'Enter' || e.keyCode === 13) {
+                e.preventDefault();
+                $('#seersSignInBtn').trigger('click');
             }
         });
 
@@ -564,7 +591,7 @@
                     }
                     var msg = $('<div>').text(response.message || 'Email or password is incorrect.').html();
                     if (response.error === 'password_reset_required') {
-                        msg += ' <a href="https://seersco.com/password/reset" target="_blank" rel="noopener">Reset your password</a>';
+                        msg += ' <a href="https://dashboard.seersco.com/password/reset" target="_blank" rel="noopener">Reset your password</a>';
                     }
                     $('#seersSignInError').html(msg).show();
                 },
