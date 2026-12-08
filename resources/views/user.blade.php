@@ -26,7 +26,12 @@
     <script type="text/javascript">
         // Security (4-Dec-2026): every call to ajax_actions carries Shopify's session token (Authorization: Bearer).
         // All existing $.ajax calls keep working unchanged; their success / error / complete callbacks still run.
-        (function ($) {
+        // The page loads a second jQuery later (components/visuals: jquery-3.6.0), which replaces this one, so this is
+        // a function that is applied again right after that script (8-Dec-2026). Applying it twice is harmless.
+        window.seersAddSessionToken = function ($) {
+            if (!$ || typeof $.ajax !== 'function' || $.ajax.seersSessionToken) {
+                return;
+            }
             var plainAjax = $.ajax;
             $.ajax = function (url, options) {
                 var opts = (typeof url === 'object') ? url : $.extend({}, options, { url: url });
@@ -58,14 +63,19 @@
                 });
                 return done.promise();
             };
-        })(jQuery);
+            $.ajax.seersSessionToken = true;
+        };
+        window.seersAddSessionToken(window.jQuery);
+        // Safety net: whatever jQuery the page ends up with once it has loaded.
+        document.addEventListener('DOMContentLoaded', function () { window.seersAddSessionToken(window.jQuery); });
     </script>
 
     <script type="text/javascript" src="{{ secure_asset('js/custom.js') }}"></script>
 </head>
 <!-- Shopify admin title bar (App Bridge) -->
 <ui-title-bar title="{{ $sitename }}">
-    <button onclick="window.location.href='index.php?shop={{ $shopvar }}'">Dashboard</button>
+    {{-- Opens the app's Dashboard section, same as the sidebar item (the old index.php link gave 404; 8-Dec-2026) --}}
+    <button onclick="var d = document.querySelector('.seers-cms-sidebar-menu-options[data-page=&quot;Dashboard&quot;]'); if (d) { d.click(); window.scrollTo(0, 0); }">Dashboard</button>
 </ui-title-bar>
 @include('components.header')
 

@@ -387,6 +387,8 @@
         </button>
     </div>
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    {{-- This jQuery replaces the page's first one: add the Shopify session token to its ajax_actions calls too (8-Dec-2026) --}}
+    <script>window.seersAddSessionToken && window.seersAddSessionToken(window.jQuery);</script>
 
 
     <script>
