@@ -51,6 +51,7 @@ Route::get('/', function () {
                 'client_id'     => config('app.shopify_apikey'),
                 'client_secret' => config('app.shopify_secret'),
                 'code'          => $code,
+                'expiring'      => 1, // expiring offline token + refresh token (Shopify requirement, Jan 1 2027)
             ]),
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => false,
@@ -73,7 +74,7 @@ Route::get('/', function () {
         }
 
         $token = $oauth_body['access_token'];
-        Log::info('OAuth token received', ['shop' => $shop, 'token_preview' => substr($token, 0, 10)]);
+        Log::info('OAuth token received', ['shop' => $shop, 'expiring' => !empty($oauth_body['refresh_token'])]);
 
         // Get shop info
         $shop_resp = $cf_obj->prepare_api_condition(['shop'], [], 'GET', 0, $token, $shop);
@@ -123,6 +124,10 @@ Route::get('/', function () {
             $cf_obj->plugin_active_inactive($shop_details, 1);
             Log::info('OAuth - new store inserted', ['shop' => $shop, 'id' => $store_user_id]);
         }
+
+        // Expiring offline token: save the refresh token and expiry times with the new token
+        // (also clears an old refresh token if Shopify did not send one, so the two never mismatch).
+        \App\Support\ShopifyToken::save($shop, $oauth_body);
 
         // Register webhooks
         foreach ($__webhook_arr as $topic) {

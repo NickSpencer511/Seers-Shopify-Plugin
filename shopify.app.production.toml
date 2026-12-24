@@ -14,3 +14,14 @@ redirect_urls = [
 
 [webhooks]
 api_version = "2024-10"
+
+# Hosts the cookie banner (cb.js) loads from / sends consent to on the storefront, and the hosts its links open.
+[network_access]
+allowed_sources = [
+  "https://cdn.seersco.com",
+  "https://cdn-auth.seersco.com",
+  "https://cmp.seersco.com",
+  "https://zg7rh0seag.execute-api.eu-central-1.amazonaws.com",
+  "https://c.amazon-adsystem.com"
+]
+allowed_navigation_hosts = ["seersco.com", "seers.ai"]

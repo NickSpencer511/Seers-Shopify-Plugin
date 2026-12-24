@@ -533,6 +533,10 @@ class common_function {
     }
 
     function api_call($token, $shop, $api_endpoint, $is_object, $request_headers, $method = 'GET', $query = array()) {
+        // Expiring offline tokens (Shopify, Jan 1 2027): renew shortly before expiry. Old tokens pass through unchanged.
+        if (!is_null($token) && $token != '') {
+            $token = \App\Support\ShopifyToken::valid((string) $shop, (string) $token);
+        }
         $url = "https://" . $shop . $api_endpoint;
         if (!empty($query) && !is_null($query) && in_array($method, array('GET', 'DELETE'))) {
             $url = $url . "?" . http_build_query($query);
@@ -893,7 +897,6 @@ class common_function {
 
     Log::info('update_theme_app_extension - START', [
         'shop'          => $shop,
-        'token_preview' => substr($token, 0, 30),
         'new_data_key'  => substr($new_data_key, 0, 30)
     ]);
 
@@ -901,8 +904,9 @@ class common_function {
     $fresh_cf = new common_function($shop);
     $store    = $fresh_cf->get_store_detail_obj();
     $token    = $store['token'] ?? $token;
+    $token    = \App\Support\ShopifyToken::valid((string) $shop, (string) $token); // expiring tokens: renew if due
 
-    Log::info('update_theme_app_extension - using fresh token: ' . substr($token, 0, 30));
+    Log::info('update_theme_app_extension - using fresh token from DB');
 
     // Step 1 — Get active theme ID
     $themes      = $fresh_cf->prepare_api_condition(
@@ -1009,7 +1013,6 @@ class common_function {
 
     Log::info('update_theme_app_extension - PUT debug', [
         'put_url'       => $put_url,
-        'token_preview' => substr($token, 0, 30),
         'api_version'   => $api_version,
     ]);
 
@@ -1063,10 +1066,10 @@ public function update_theme_app_extension_graphql($shop, $token, $new_data_key,
     $fresh_cf = new common_function($shop);
     $store    = $fresh_cf->get_store_detail_obj();
     $token    = $store['token'] ?? $token;
+    $token    = \App\Support\ShopifyToken::valid((string) $shop, (string) $token); // expiring tokens: renew if due
 
     Log::info('update_theme_graphql - start', [
         'shop'          => $shop,
-        'token_preview' => substr($token, 0, 30),
     ]);
 
     $graphql_url = "https://{$shop}/admin/api/2026-01/graphql.json";
@@ -1251,6 +1254,8 @@ public function update_theme_app_extension_graphql($shop, $token, $new_data_key,
 }
 
 public function update_shop_metafields($shop, $token, $data_key, $domain_id, $user_id, $cb_js_url) {
+
+    $token = \App\Support\ShopifyToken::valid((string) $shop, (string) $token); // expiring tokens: renew if due
 
     $graphql_url = "https://{$shop}/admin/api/2026-01/graphql.json";
 
