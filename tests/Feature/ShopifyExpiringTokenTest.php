@@ -187,4 +187,101 @@ class ShopifyExpiringTokenTest extends TestCase
         $this->assertNull($row->refresh_token);
         $this->assertNull($row->token_expires_at);
     }
+
+    private function when(string $when): string
+    {
+        return date('Y-m-d H:i:s', strtotime($when));
+    }
+
+    /** A converted store whose access token ran out long ago. */
+    private function quietStore(string $refreshUntil, string $shop = self::SHOP): void
+    {
+        $this->store(['shop' => $shop, 'token' => 'shpat_new', 'refresh_token' => 'shprt_1', 'token_expires_at' => $this->when('-40 days'), 'refresh_token_expires_at' => $this->when($refreshUntil)]);
+    }
+
+    private function fakeShopify(int $adminStatus, $tokenAnswer): void
+    {
+        Http::fake([self::TOKEN_URL => $tokenAnswer, '*/shop.json' => Http::response([], $adminStatus)]);
+    }
+
+    public function test_daily_renewal_renews_only_quiet_converted_stores_for_a_new_90_days(): void
+    {
+        Http::fake(['*' => Http::response($this->tokenResponse('shpat_renewed', 'shprt_2'))]);
+        $this->quietStore('+50 days');
+        $this->quietStore('+80 days', 'recent.myshopify.com');
+        $this->quietStore('-1 day', 'expired.myshopify.com');
+        $this->store(['shop' => 'old.myshopify.com']);
+
+        $this->artisan('shopify:renew-expiring-tokens')->assertExitCode(0);
+
+        Http::assertSentCount(1);
+        $this->assertSame('shprt_2', $this->row()->refresh_token);
+        $this->assertGreaterThan(strtotime('+89 days'), strtotime($this->row()->refresh_token_expires_at));
+        $this->assertSame('shpat_old', DB::table('user_stores')->where('shop', 'old.myshopify.com')->value('token'));
+    }
+
+    public function test_daily_renewal_failure_keeps_the_tokens_and_carries_on(): void
+    {
+        Http::fake([
+            self::TOKEN_URL => Http::response(['error' => 'invalid_grant'], 401),
+            '*'             => Http::response($this->tokenResponse('shpat_renewed', 'shprt_2')),
+        ]);
+        $this->quietStore('+10 days');
+        $this->quietStore('+20 days', 'second.myshopify.com');
+
+        $this->artisan('shopify:renew-expiring-tokens')->assertExitCode(0);
+
+        $this->assertSame('shprt_1', $this->row()->refresh_token);
+        $this->assertSame('shprt_2', DB::table('user_stores')->where('shop', 'second.myshopify.com')->value('refresh_token'));
+    }
+
+    public function test_daily_renewal_is_scheduled(): void
+    {
+        $commands = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())->pluck('command')->implode(' ');
+        $this->assertStringContainsString('shopify:renew-expiring-tokens', $commands);
+    }
+
+    public function test_dead_token_asks_for_approval_once_not_in_a_loop(): void
+    {
+        $this->fakeShopify(401, Http::response(['error' => 'invalid_grant'], 401));
+        $this->quietStore('-1 day');
+        $this->assertTrue(ShopifyToken::needsApproval(self::SHOP));
+        $this->assertFalse(ShopifyToken::needsApproval(self::SHOP));
+        $this->assertStringContainsString('state=renew-token', ShopifyToken::approvalUrl(self::SHOP));
+    }
+
+    public function test_dead_old_token_also_asks_for_approval(): void
+    {
+        $this->fakeShopify(401, Http::response([], 500));
+        $this->store();
+        $this->assertTrue(ShopifyToken::needsApproval(self::SHOP));
+    }
+
+    public function test_working_token_or_other_shopify_errors_never_ask_for_approval(): void
+    {
+        $this->store();
+        foreach ([200, 402, 403, 404, 429, 500, 503] as $status) {
+            Http::swap(new \Illuminate\Http\Client\Factory());
+            $this->fakeShopify($status, Http::response(['error' => 'invalid_grant'], 401));
+            $this->assertFalse(ShopifyToken::needsApproval(self::SHOP), "status $status");
+        }
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake(function () {
+            throw new \Illuminate\Http\Client\ConnectionException('timeout');
+        });
+        $this->assertFalse(ShopifyToken::needsApproval(self::SHOP), 'timeout');
+    }
+
+    public function test_no_approval_when_the_refresh_works_or_fails_only_temporarily(): void
+    {
+        $this->quietStore('+50 days');
+        $this->fakeShopify(401, Http::response([], 503));
+        $this->assertFalse(ShopifyToken::needsApproval(self::SHOP));
+        $this->assertSame('shprt_1', $this->row()->refresh_token);
+
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        $this->fakeShopify(401, Http::response($this->tokenResponse('shpat_renewed', 'shprt_2')));
+        $this->assertFalse(ShopifyToken::needsApproval(self::SHOP));
+        $this->assertSame('shpat_renewed', $this->row()->token);
+    }
 }

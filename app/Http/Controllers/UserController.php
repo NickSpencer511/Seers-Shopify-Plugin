@@ -56,6 +56,10 @@ class UserController extends Controller
                     $editor_url = "https://{$shop}/admin/themes/{$theme_id}/editor"
                         . "?context=apps"
                         . "&appEmbed={$client_id}%2Fcookie-banner-embed";
+                } elseif (\App\Support\ShopifyToken::needsApproval($shop)) {
+                    // The saved token is dead: the merchant approves once and is back, nothing to reinstall
+                    $cf_obj->shopify_redirect(\App\Support\ShopifyToken::approvalUrl($shop), 'REMOTE');
+                    exit;
                 }
             }
 

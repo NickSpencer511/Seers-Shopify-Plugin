@@ -18,12 +18,22 @@ use Illuminate\Support\Facades\Log;
  *   (refresh tokens rotate, so the new pair is saved at once) and returns the token to use.
  * - Stores with no refresh_token still have an old non-expiring token: valid() returns it unchanged, so nothing
  *   changes for them until `php artisan shopify:migrate-expiring-tokens --run` converts them (migrate()).
+ * - A refresh token lasts 90 days and every renewal starts a new 90 days. `shopify:renew-expiring-tokens` (daily)
+ *   renews stores nobody has used for a while, so they never reach the end of it.
+ * - needsApproval(): the saved token is really dead when the merchant opens the app, so UserController sends them
+ *   through Shopify's approval page once (approvalUrl()). No reinstall; the store's settings are kept.
  * Tokens are never logged.
  */
 class ShopifyToken
 {
     /** Renew this many seconds before the access token expires. */
     private const RENEW_BEFORE = 300;
+
+    /** OAuth "state" of a token-only approval: the callback saves the token and leaves the store's settings alone. */
+    public const APPROVAL_STATE = 'renew-token';
+
+    /** After sending a merchant to the approval page, do not send that store again for this many seconds (no loops). */
+    private const APPROVAL_PAUSE = 120;
 
     public static function table(): string
     {
@@ -92,9 +102,14 @@ class ShopifyToken
         return self::refresh($shop) ?? $token;
     }
 
-    /** Renew the token with the refresh token. One renewal per store at a time. Returns the new token or null. */
-    public static function refresh(string $shop): ?string
+    /**
+     * Renew the token with the refresh token. One renewal per store at a time. Returns the new token or null.
+     * $force renews even when the access token is not about to expire (to start a new 90 days).
+     * $dead is set to true only when Shopify says the refresh token itself is no longer accepted.
+     */
+    public static function refresh(string $shop, bool $force = false, ?bool &$dead = null): ?string
     {
+        $dead = false;
         if (!self::validShop($shop)) {
             return null;
         }
@@ -116,7 +131,7 @@ class ShopifyToken
             if (!$row || empty($row->refresh_token)) {
                 return null;
             }
-            if (!self::expiresSoon($row)) {
+            if (!$force && !self::expiresSoon($row)) {
                 return (string) $row->token; // renewed by another request while we waited
             }
 
@@ -127,6 +142,7 @@ class ShopifyToken
                 'refresh_token' => $row->refresh_token,
             ]);
             if (!$response || !$response->successful() || empty($response->json('access_token'))) {
+                $dead = $response && $response->status() === 401 && $response->json('error') === 'invalid_grant';
                 Log::error('Shopify token refresh failed', [
                     'shop'   => $shop,
                     'status' => $response ? $response->status() : null,
@@ -192,6 +208,59 @@ class ShopifyToken
         }
         Log::info('Shopify token migrated to expiring', ['shop' => $shop]);
         return 'migrated';
+    }
+
+    /**
+     * True when the store's saved token is really dead and only the merchant's approval can replace it:
+     * Shopify answers 401 to the token AND (for expiring tokens) refuses the refresh token too.
+     * A timeout, a Shopify outage, a missing permission or a frozen store is never treated as dead.
+     */
+    public static function needsApproval(string $shop): bool
+    {
+        if (!self::validShop($shop)) {
+            return false;
+        }
+        try {
+            $row = self::row($shop);
+            if (!$row || empty($row->token) || self::adminStatus($shop, (string) $row->token) !== 401) {
+                return false;
+            }
+            if (!empty($row->refresh_token)) {
+                self::refresh($shop, true, $dead);
+                if (!$dead) {
+                    return false; // renewed now, or a temporary problem
+                }
+            }
+            if (!Cache::add('shopify-approval:' . strtolower($shop), 1, self::APPROVAL_PAUSE)) {
+                return false; // just sent there: show the page as before instead of looping
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+        Log::warning('Shopify token is dead: asking the merchant to approve again', ['shop' => $shop]);
+        return true;
+    }
+
+    /** Shopify's approval page for a token-only renewal. */
+    public static function approvalUrl(string $shop): string
+    {
+        return 'https://' . $shop . '/admin/oauth/authorize?client_id=' . config('app.shopify_apikey')
+            . '&scope=' . urlencode((string) config('app.shopify_scope'))
+            . '&redirect_uri=' . urlencode(rtrim((string) config('app.url'), '/'))
+            . '&state=' . self::APPROVAL_STATE;
+    }
+
+    /** HTTP status Shopify gives this token, or null when there was no answer. */
+    private static function adminStatus(string $shop, string $token): ?int
+    {
+        $day = strtotime('-1 day');
+        $version = date('Y', $day) . '-' . ['01', '04', '07', '10'][intdiv((int) date('n', $day) - 1, 3)];
+        try {
+            return Http::withHeaders(['X-Shopify-Access-Token' => $token])->acceptJson()->timeout(10)
+                ->get('https://' . $shop . '/admin/api/' . $version . '/shop.json')->status();
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     private static function row(string $shop): ?object

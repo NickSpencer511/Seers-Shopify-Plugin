@@ -16,6 +16,9 @@ class Kernel extends ConsoleKernel
     protected function schedule(Schedule $schedule)
     {
         // $schedule->command('inspire')->hourly();
+
+        // Shopify refresh tokens last 90 days: renew stores that have not been used for about a month
+        $schedule->command('shopify:renew-expiring-tokens')->dailyAt('03:00')->withoutOverlapping(30);
     }
 
     /**

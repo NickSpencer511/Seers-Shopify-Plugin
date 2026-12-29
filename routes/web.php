@@ -76,6 +76,27 @@ Route::get('/', function () {
         $token = $oauth_body['access_token'];
         Log::info('OAuth token received', ['shop' => $shop, 'expiring' => !empty($oauth_body['refresh_token'])]);
 
+        // Token-only approval (the saved token had died): save the new token and go back to the app.
+        // The store's Seers key, banner address and settings stay exactly as they are.
+        $store = $cf_obj->select_row(config('app.table_user_stores'), '*', ['shop' => $shop]);
+        if (request('state') === \App\Support\ShopifyToken::APPROVAL_STATE
+            && !$store->isEmpty() && !empty($store[0]->data_key)
+            && \App\Support\ShopifyToken::save($shop, $oauth_body)) {
+            // Same values as before, sent again in case the app had been removed in between
+            $cf_obj->update_shop_metafields($shop, $token, $store[0]->data_key, $store[0]->domain_id, $store[0]->user_id, $store[0]->cb_js_url);
+            foreach ($__webhook_arr as $topic) {
+                $cf_obj->prepare_api_condition(['webhooks'], [
+                    'webhook' => [
+                        'topic'   => $topic,
+                        'address' => rtrim(config('app.url'), '/') . '/api/' . str_replace('/', '-', $topic),
+                        'format'  => 'json',
+                    ]
+                ], 'POST', 0, $token, $shop);
+            }
+            Log::info('OAuth - token renewed by approval', ['shop' => $shop]);
+            return redirect()->away('https://' . $shop . '/admin/apps/' . config('app.shopify_apikey'));
+        }
+
         // Get shop info
         $shop_resp = $cf_obj->prepare_api_condition(['shop'], [], 'GET', 0, $token, $shop);
 
